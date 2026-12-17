@@ -1763,7 +1763,7 @@ requires-dist = [
     { name = "django", marker = "extra == 'django'", specifier = ">=5.2" },
     { name = "etcd3gw", marker = "extra == 'etcd'", specifier = ">=2" },
     { name = "kazoo", marker = "extra == 'zookeeper'", specifier = ">=2.11" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.1" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.3.10" },
     { name = "pydantic", marker = "extra == 'pydantic'", specifier = ">=2.7" },
     { name = "pydantic", marker = "extra == 'settings'", specifier = ">=2.7" },
     { name = "pydantic-settings", marker = "extra == 'settings'", specifier = ">=2.4" },
