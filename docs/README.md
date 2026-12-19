@@ -21,6 +21,7 @@ print(gen.next_id())  # e.g. 310931223683792896
 |---|---|
 | [Command-line guide](cli.md) | generate, inspect, and encode IDs from a shell |
 | [Layouts and presets](layouts.md) | pick a bit layout, see how long it lasts, or define your own |
+| [Migrating primary keys](migrating-primary-keys.md) | move an existing table from auto-increment or UUID keys to Snowflake IDs |
 | [Encodings](encodings.md) | turn IDs into short strings (base62, base58, base36, base32, hex) and back |
 | [Choosing an ID](choosing-an-id.md) | decide between Snowflake, UUIDv7 and ULID |
 | [Worker IDs](worker-ids.md) | give every generator in a fleet its own worker ID |

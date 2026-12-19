@@ -44,6 +44,7 @@ export default defineConfig({
           label: 'Guides',
           items: [
             { label: 'Layouts and presets', link: '/docs/layouts/' },
+            { label: 'Migrating primary keys', link: '/docs/migrating-primary-keys/' },
             { label: 'Encodings', link: '/docs/encodings/' },
             { label: 'Worker IDs', link: '/docs/worker-ids/' },
             { label: 'Clock, fork and fencing', link: '/docs/clock-fork-fencing/' },
