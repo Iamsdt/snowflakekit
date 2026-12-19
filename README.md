@@ -295,6 +295,7 @@ The layout options (`--preset`, `--epoch-ms`, `--time-bits`, ...) are shared by 
 - [Documentation index](docs/README.md)
 - [Command-line guide](docs/cli.md)
 - [Layouts and presets](docs/layouts.md)
+- [Migrating primary keys to Snowflake IDs](docs/migrating-primary-keys.md)
 - [Encodings](docs/encodings.md)
 - [Choosing an ID: Snowflake, UUIDv7, ULID](docs/choosing-an-id.md)
 - [Worker IDs and providers](docs/worker-ids.md)
