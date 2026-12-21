@@ -13,6 +13,7 @@ const PAGES = [
   ['choosing-an-id', null, 'docs/choosing-an-id/'],
   ['layouts', null, 'docs/layouts/'],
   ['migrating-primary-keys', null, 'docs/migrating-primary-keys/'],
+  ['kubernetes', null, 'docs/kubernetes/'],
   ['encodings', null, 'docs/encodings/'],
   ['worker-ids', null, 'docs/worker-ids/'],
   ['clock-fork-fencing', null, 'docs/clock-fork-fencing/'],
