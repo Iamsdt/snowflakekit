@@ -300,6 +300,7 @@ The layout options (`--preset`, `--epoch-ms`, `--time-bits`, ...) are shared by 
 - [Documentation index](docs/README.md)
 - [Command-line guide](docs/cli.md)
 - [Layouts and presets](docs/layouts.md)
+- [Migrating primary keys to Snowflake IDs](docs/migrating-primary-keys.md)
 - [Deploying on Kubernetes](docs/kubernetes.md)
 - [Encodings](docs/encodings.md)
 - [Storing IDs in databases](docs/storing-ids.md)

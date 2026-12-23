@@ -12,6 +12,7 @@ const PAGES = [
   ['snowflakekit-vs-snowflake-id', null, 'docs/snowflakekit-vs-snowflake-id/'],
   ['choosing-an-id', null, 'docs/choosing-an-id/'],
   ['layouts', null, 'docs/layouts/'],
+  ['migrating-primary-keys', null, 'docs/migrating-primary-keys/'],
   ['kubernetes', null, 'docs/kubernetes/'],
   ['encodings', null, 'docs/encodings/'],
   ['storing-ids', null, 'docs/storing-ids/'],

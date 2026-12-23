@@ -21,6 +21,7 @@ print(gen.next_id())  # e.g. 310931223683792896
 |---|---|
 | [Command-line guide](cli.md) | generate, inspect, and encode IDs from a shell |
 | [Layouts and presets](layouts.md) | pick a bit layout, see how long it lasts, or define your own |
+| [Migrating primary keys](migrating-primary-keys.md) | move an existing table from auto-increment or UUID keys to Snowflake IDs |
 | [Storing IDs in databases](storing-ids.md) | pick a column type, read the timestamp in SQL, and index IDs |
 | [Querying by time with the ID](querying-by-time.md) | filter, sort and paginate on the ID instead of a `created_at` index |
 | [Deploying on Kubernetes](kubernetes.md) | run several replicas with Redis leases, or a StatefulSet with ordinals |
