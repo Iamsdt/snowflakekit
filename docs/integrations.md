@@ -1,6 +1,6 @@
 ---
 title: Integrations
-description: Using snowflakekit with FastAPI, SQLAlchemy, Django, Tortoise ORM and pydantic-settings, and when to use SnowflakeID or SnowflakeIDStr.
+description: Using snowflakekit with FastAPI, SQLAlchemy, SQLModel, Django, Tortoise ORM and pydantic-settings, and when to use SnowflakeID or SnowflakeIDStr.
 ---
 
 # Integrations
@@ -12,6 +12,7 @@ The core package depends on nothing. Each integration lives behind an extra and 
 | pydantic type for JSON-safe IDs | `snowflakekit[pydantic]` | `snowflakekit.integrations.pydantic` |
 | pydantic-settings configuration | `snowflakekit[settings]` | `snowflakekit.settings` |
 | SQLAlchemy columns | `snowflakekit[sqlalchemy]` | `snowflakekit.integrations.sqlalchemy` |
+| SQLModel field | `snowflakekit[sqlmodel]` | `snowflakekit.integrations.sqlmodel` |
 | Django model field | `snowflakekit[django]` | `snowflakekit.integrations.django` |
 | Tortoise ORM field | `snowflakekit[tortoise]` | `snowflakekit.integrations.tortoise` |
 | Default generator registry | none | `snowflakekit` (`set_default_generator`, `new_id`) |
@@ -175,6 +176,34 @@ print(ids)
 ```
 
 For classic mappings, `snowflake_column()` returns a `Column`. Both raise `ConfigError` when the layout is wider than 63 bits, because the IDs would not fit a signed `BIGINT`; for those layouts use `Numeric(20)` and a callable default yourself. The generator is used through sync `next_id()`, which is what SQLAlchemy's default hook needs, even with an async engine.
+
+## SQLModel
+
+`snowflake_field` returns a SQLModel `Field` with a `BigInteger` primary key. The `default_factory` generates a new ID when a model instance is created without an explicit ID, before any database insert.
+With no argument, the generator is looked up in the registry each time an ID is needed. You can also pass a generator object or a registry name.
+
+```python
+from sqlmodel import SQLModel
+
+from snowflakekit import SnowflakeGenerator, set_default_generator
+from snowflakekit.integrations.sqlmodel import snowflake_field
+
+
+class User(SQLModel, table=True):
+    id: int = snowflake_field()
+    name: str
+
+
+with SnowflakeGenerator(worker_ids=3) as gen:
+    set_default_generator(gen)  # normally at app startup
+    ada = User(name="Ada")
+    grace = User(name="Grace")
+    assert ada.id < grace.id
+    print(ada.id, grace.id)
+```
+
+`snowflake_field()` raises `ConfigError` when the layout is wider than 63 bits,
+because the IDs would not fit a signed `BIGINT`. An explicitly provided ID is kept.
 
 ## Django
 

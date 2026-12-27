@@ -164,6 +164,7 @@ pip install 'snowflakekit[redis]'
 | `settings` | `SnowflakeSettings` for pydantic-settings, reading `SNOWFLAKEKIT_*` variables |
 | `pydantic` | `SnowflakeIDStr`, an ID type that serialises to a JSON string |
 | `sqlalchemy` | `snowflake_column()` and `snowflake_mapped_column()` |
+| `sqlmodel` | `snowflake_field()` |
 | `django` | `SnowflakeField` |
 | `tortoise` | `SnowflakeField` for Tortoise ORM |
 | `redis`, `postgres`, `asyncpg`, `mysql`, `zookeeper`, `etcd` | The matching worker-ID provider |
@@ -246,6 +247,24 @@ with Session(engine) as session:
     session.commit()
 ```
 
+SQLModel (extra `sqlmodel`) gets a `BIGINT` primary key with `snowflake_field()`. A new ID is generated when a model instance is created without an explicit ID, before any database insert.
+
+```python
+from sqlmodel import SQLModel
+
+from snowflakekit import SnowflakeConfig, SnowflakeGenerator
+from snowflakekit.integrations.sqlmodel import snowflake_field
+
+gen = SnowflakeGenerator(SnowflakeConfig(), worker_ids=1)
+
+
+class Item(SQLModel, table=True):
+    id: int = snowflake_field(gen)
+
+item = Item()
+print(item.id)
+```
+
 Django and Tortoise ORM (extras `django`, `tortoise`) each have a `SnowflakeField` that fills itself on insert when no value is set:
 
 ```python no-run
@@ -268,7 +287,9 @@ class Order(Model):
     id = SnowflakeField(primary_key=True)
 ```
 
-The fields (and SQLAlchemy's `snowflake_column`) do not hold a generator. They look one up in a process-global registry on every insert, so a model can be declared at import time and the real generator created at startup. Register it once, before the first insert (Django: `AppConfig.ready()`; FastAPI: the lifespan):
+The fields (and SQLAlchemy's `snowflake_column`) do not hold a generator. They look one up in a process-global registry on every insert, so a model can be declared at import time and the real generator created at startup. Register it once, before the first insert (Django: `AppConfig.ready()`; FastAPI: the lifespan).
+For SQLModel, the generator is looked up when a model instance is
+created without an explicit ID, rather than on insert:
 
 ```python
 from snowflakekit import SnowflakeGenerator, new_id, set_default_generator
@@ -310,7 +331,7 @@ The layout options (`--preset`, `--epoch-ms`, `--time-bits`, ...) are shared by 
 - [Worker IDs and providers](docs/worker-ids.md)
 - [Sharding by ID](docs/sharding.md)
 - [Clocks, forks and fencing](docs/clock-fork-fencing.md)
-- [Framework integrations: FastAPI, SQLAlchemy, Django, Tortoise, pydantic-settings](docs/integrations.md)
+- [Framework integrations: FastAPI, SQLAlchemy, SQLModel, Django, Tortoise, pydantic-settings](docs/integrations.md)
 - [Dependency injection and `SnowflakeID`](docs/dependency-injection.md)
 - [Migrating from 0.1.x](docs/migration.md)
 
