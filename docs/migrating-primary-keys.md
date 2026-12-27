@@ -50,9 +50,16 @@ ALTER TABLE orders ADD COLUMN snowflake_id BIGINT;
 
 Backfilled IDs are built from old timestamps, but rows created while you migrate, or a clock
 that was set back, could still produce the same time as a live ID. Give the backfill a node ID
-that no live generator uses, `config.max_node_id` (31 in the default layout). Lease providers
-such as Redis or PostgreSQL only set the worker ID, so live generators on node 0 (the default)
-can never produce a backfilled ID. This needs a layout with a node field.
+that no live generator uses, `config.max_node_id` (31 in the default layout). This needs a
+layout with a node field.
+
+Check how your live generators get their node ID. The Redis, PostgreSQL, MySQL, etcd and
+ZooKeeper providers default to `target="combined"`, which leases the node and worker IDs
+together and can hand out the reserved node. Pass `target="worker"`, so the node ID always comes
+from the config (`node_id=0` by default), and deploy that before the backfill. The default layout
+then has 32 slots, so at most 32 generators can run at once on one node ID.
+`HostnameHashProvider` and `PrivateIPProvider` also choose the node ID by default, so they can
+pick the reserved one too. See [Worker IDs](worker-ids.md) for the providers.
 
 Old rows can share a millisecond, so count the sequence per millisecond. The sequence has
 4096 values in the default layout. Keep `last_ms` and `sequence` across batches: one
@@ -171,7 +178,8 @@ unique column. The Snowflake ID replaces it as the primary key, not as the publi
 ## Pitfalls
 
 - **Collisions with live IDs.** Use a reserved node ID for the backfill (step 3) and never
-  configure a live generator with it. Do not reserve a worker ID: lease providers can hand out
+  let a live generator use it: lease providers need `target="worker"`, because their default,
+  `"combined"`, hands out node IDs too. Do not reserve a worker ID: lease providers can hand out
   any of them.
 - **Epoch before the oldest row.** `compose()` raises `ConfigError` for a time before the
   epoch. Choose `epoch_ms` first (step 1) and never change it after IDs exist.
