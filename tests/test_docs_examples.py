@@ -38,6 +38,7 @@ OPTIONAL_MODULES = frozenset(
         "pymysql",
         "redis",
         "sqlalchemy",
+        "sqlmodel",
         "tortoise",
     }
 )

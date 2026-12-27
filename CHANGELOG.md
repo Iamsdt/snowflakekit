@@ -9,6 +9,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - A guide to partitioning PostgreSQL tables by Snowflake ID and retiring old partitions.
+- SQLModel integration with `snowflake_field()` for auto-generated `BIGINT` primary keys (extra `sqlmodel`).
 
 ## [1.1.0] - 2026-12-23
 
