@@ -46,15 +46,20 @@ Add it as nullable, with no default, so the change is instant:
 ALTER TABLE orders ADD COLUMN snowflake_id BIGINT;
 ```
 
-## 3. Reserve a worker ID for the backfill
+## 3. Reserve a node ID for the backfill
 
 Backfilled IDs are built from old timestamps, but rows created while you migrate, or a clock
-that was set back, could still produce the same time as a live ID. Give the backfill a worker
-ID that no live generator uses (for example the highest one, 31 in the default layout) and keep
-it out of your worker-ID provider. Then a backfilled ID can never equal a live one.
+that was set back, could still produce the same time as a live ID. Give the backfill a node ID
+that no live generator uses, `config.max_node_id` (31 in the default layout). Lease providers
+such as Redis or PostgreSQL only set the worker ID, so live generators on node 0 (the default)
+can never produce a backfilled ID. This needs a layout with a node field.
 
 Old rows can share a millisecond, so count the sequence per millisecond. The sequence has
-4096 values in the default layout.
+4096 values in the default layout. Keep `last_ms` and `sequence` across batches: one
+millisecond can be split between two batches, and a sequence that restarts at 0 repeats IDs.
+
+The example reads `created_at` as UTC; if your column holds local time, convert it first, or
+every ID shifts.
 
 ```python
 import sqlite3
@@ -63,42 +68,55 @@ from datetime import datetime, timezone
 from snowflakekit import SnowflakeConfig, SnowflakeGenerator
 
 config = SnowflakeConfig()
-BACKFILL_WORKER = config.max_worker_id  # reserved: no live generator may use it
+BACKFILL_NODE = config.max_node_id  # reserved: no live generator may use it
 
 db = sqlite3.connect(":memory:")
 db.execute("CREATE TABLE orders (id INTEGER PRIMARY KEY, created_at TEXT, snowflake_id INTEGER)")
 db.execute("CREATE TABLE order_items (id INTEGER PRIMARY KEY, order_id INTEGER, order_snowflake_id INTEGER)")
 db.executemany(
     "INSERT INTO orders (id, created_at) VALUES (?, ?)",
-    [(1, "2025-01-01 10:00:00"), (2, "2025-01-01 10:00:00"), (3, "2025-01-02 09:30:00")],
+    [(1, "2025-01-01 10:00:00"), (2, "2025-01-01 10:00:00"), (3, "2025-01-01 10:00:00"), (4, "2025-01-02 09:30:00")],
 )
 db.executemany("INSERT INTO order_items (order_id) VALUES (?)", [(1,), (1,), (3,)])
 
-# Backfill in primary-key order, one batch at a time on a real table.
-last_ms, sequence = None, 0
-for old_id, created_at in db.execute("SELECT id, created_at FROM orders ORDER BY created_at, id").fetchall():
-    ms = int(datetime.fromisoformat(created_at).replace(tzinfo=timezone.utc).timestamp() * 1000)
-    sequence = sequence + 1 if ms == last_ms else 0
-    last_ms = ms
-    new_id = config.compose(timestamp_ms=ms, worker_id=BACKFILL_WORKER, sequence=sequence)
-    db.execute("UPDATE orders SET snowflake_id = ? WHERE id = ?", (new_id, old_id))
+# Backfill in time order (created_at, then the old key), one batch at a time.
+BATCH = 2  # use something like 10_000 on a real table
+last_ms, sequence = None, 0  # outside the batch loop, so they carry over
+while True:
+    rows = db.execute(
+        "SELECT id, created_at FROM orders WHERE snowflake_id IS NULL "
+        "ORDER BY created_at, id LIMIT ?",
+        (BATCH,),
+    ).fetchall()
+    if not rows:
+        break
+    for old_id, created_at in rows:
+        ms = int(datetime.fromisoformat(created_at).replace(tzinfo=timezone.utc).timestamp() * 1000)
+        sequence = sequence + 1 if ms == last_ms else 0
+        last_ms = ms
+        new_id = config.compose(timestamp_ms=ms, node_id=BACKFILL_NODE, sequence=sequence)
+        db.execute("UPDATE orders SET snowflake_id = ? WHERE id = ?", (new_id, old_id))
+    db.commit()
 
 ids = [row[0] for row in db.execute("SELECT snowflake_id FROM orders ORDER BY id")]
-assert ids == sorted(ids) and len(set(ids)) == 3  # old rows keep their time order
+assert ids == sorted(ids) and len(set(ids)) == 4  # old rows keep their time order
 
-# Live IDs use any other worker ID, so they cannot collide with the backfill.
+# Live IDs come from another node (0 here), so they cannot collide with the backfill.
 live = SnowflakeGenerator(config, worker_ids=0).next_id()
 assert live not in ids
 ```
 
-On a real table, run the backfill in batches (for example 10,000 rows per transaction) and
-order by `created_at`, then by the old key, so the order of old rows survives.
+On a real table, commit one batch per transaction (for example 10,000 rows). If the job can
+stop and restart, save `last_ms` and `sequence` in the same transaction as the batch and load
+them when it starts.
 
 ## 4. Write both columns
 
 Deploy the application so every new row gets a Snowflake ID in `snowflake_id`
 (and still gets its old key). Then run the backfill once more for the rows created while
-you deployed: `WHERE snowflake_id IS NULL`. When nothing is left, add the constraints:
+you deployed: `WHERE snowflake_id IS NULL`. Some of those rows can be as old as rows already
+done, so give this run its own reserved node ID (`config.max_node_id - 1`). When nothing is
+left, add the constraints:
 
 ```sql
 ALTER TABLE orders ALTER COLUMN snowflake_id SET NOT NULL;
@@ -133,10 +151,12 @@ key on `order_snowflake_id` once the child column has no `NULL` left.
 
 ## 6. Swap the primary key
 
-When nothing reads the old key any more, swap in one short transaction:
+When nothing reads the old key any more, swap in one short transaction. Drop the old foreign
+keys first: `orders_pkey` cannot be dropped while `order_items.order_id` still references it.
 
 ```sql
 BEGIN;
+ALTER TABLE order_items DROP CONSTRAINT order_items_order_id_fkey;  -- every old foreign key
 ALTER TABLE orders DROP CONSTRAINT orders_pkey;
 ALTER TABLE orders ADD PRIMARY KEY USING INDEX orders_snowflake_id_key;
 COMMIT;
@@ -150,13 +170,14 @@ unique column. The Snowflake ID replaces it as the primary key, not as the publi
 
 ## Pitfalls
 
-- **Collisions with live IDs.** Use a reserved worker ID for the backfill (step 3) and never
-  hand that ID to a generator.
+- **Collisions with live IDs.** Use a reserved node ID for the backfill (step 3) and never
+  configure a live generator with it. Do not reserve a worker ID: lease providers can hand out
+  any of them.
 - **Epoch before the oldest row.** `compose()` raises `ConfigError` for a time before the
   epoch. Choose `epoch_ms` first (step 1) and never change it after IDs exist.
 - **More than 4096 old rows in one millisecond.** The sequence runs out in the default layout.
   This happens with bulk imports stamped with one timestamp. Spread them by one millisecond
-  each, or accept that those rows share a time and use the worker or node fields too.
+  each, or accept that those rows share a time and use the worker field too.
 - **JSON numbers.** A 63-bit ID does not survive `JSON.parse` in browsers and Node.js, which
   round it to a float. Send IDs to clients as strings (see [Encodings](encodings.md) for
   shorter forms), and read them back as strings.
