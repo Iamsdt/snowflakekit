@@ -55,6 +55,7 @@ export default defineConfig({
             { label: 'Clock, fork and fencing', link: '/docs/clock-fork-fencing/' },
             { label: 'Integrations', link: '/docs/integrations/' },
             { label: 'Dependency injection', link: '/docs/dependency-injection/' },
+            { label: 'API reference', link: '/docs/api-reference/' },
           ],
         },
         {

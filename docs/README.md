@@ -20,6 +20,7 @@ print(gen.next_id())  # e.g. 310931223683792896
 | Guide | Read it when you want to |
 |---|---|
 | [Command-line guide](cli.md) | generate, inspect, and encode IDs from a shell |
+| [API reference](api-reference.md) | look up public Python exports, providers, and integrations |
 | [Layouts and presets](layouts.md) | pick a bit layout, see how long it lasts, or define your own |
 | [Migrating primary keys](migrating-primary-keys.md) | move an existing table from auto-increment or UUID keys to Snowflake IDs |
 | [Storing IDs in databases](storing-ids.md) | pick a column type, read the timestamp in SQL, and index IDs |
