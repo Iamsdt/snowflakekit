@@ -23,6 +23,7 @@ const PAGES = [
   ['clock-fork-fencing', null, 'docs/clock-fork-fencing/'],
   ['integrations', null, 'docs/integrations/'],
   ['dependency-injection', null, 'docs/dependency-injection/'],
+  ['api-reference', null, 'docs/api-reference/'],
   ['benchmarks', null, 'docs/benchmarks/'],
   ['migration', null, 'docs/migration/'],
 ];
@@ -72,7 +73,7 @@ ${line(byFile['snowflakekit-vs-snowflake-id'])}
 
 ## Guides
 
-${section(['layouts', 'encodings', 'storing-ids', 'querying-by-time', 'partitioning', 'worker-ids', 'sharding', 'clock-fork-fencing', 'integrations', 'dependency-injection'])}
+${section(['layouts', 'encodings', 'storing-ids', 'querying-by-time', 'partitioning', 'worker-ids', 'sharding', 'clock-fork-fencing', 'integrations', 'dependency-injection', 'api-reference'])}
 
 ## For AI agents
 
