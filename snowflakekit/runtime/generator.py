@@ -17,7 +17,7 @@ from ..errors import ConfigError, ForkedGeneratorError, InsecureWorkerIdWarning
 from ..providers.base import is_async_provider
 from . import fork as _fork
 from .clock import SystemClock, make_clock, sub_ms_reader
-from .lease import make_lease_holder
+from .lease import make_lease_holder, report_worker_id_change
 from .sequencer import (
     SequencerState,
     StepConfig,
@@ -91,7 +91,7 @@ class SnowflakeGenerator:
     current node and worker IDs, the lease generation and the counters). It
     is shared by the sync and async methods, so one generator can be used
     from many threads and event loops at once. The lock is never held across
-    a sleep, an ``await``, provider I/O or the ``on_clock_skew`` callback.
+    a sleep, an ``await``, provider I/O or user callbacks.
 
     Args:
         config: Layout and clock settings; defaults to ``SnowflakeConfig()``.
@@ -109,6 +109,12 @@ class SnowflakeGenerator:
         on_suspect_floor: Lease providers only: called with
             ``(lease, ahead_ms)`` for each skipped slot, outside every lock;
             None issues a ``RuntimeWarning`` instead.
+        on_worker_id_change: Called with the previous and new
+            ``(node_id, worker_id)`` pairs on each acquisition, even if
+            the pair is reused. The previous pair is None on the first
+            assignment in each process. Static IDs are reported at
+            construction. The callback runs outside the locks, on a worker
+            thread for async acquires. Exceptions become a ``RuntimeWarning``.
 
     Raises:
         ConfigError: Static worker IDs are out of range for the layout.
@@ -131,6 +137,8 @@ class SnowflakeGenerator:
         max_floor_ahead_ms: int | None = None,
         max_floor_skips: int | None = None,
         on_suspect_floor: Callable[[Lease, int], None] | None = None,
+        on_worker_id_change: Callable[[tuple[int, int] | None, tuple[int, int]], None]
+        | None = None,
     ) -> None:
         cfg = config if config is not None else SnowflakeConfig()
         if worker_ids is None and cfg.ids_defaulted:
@@ -166,6 +174,7 @@ class SnowflakeGenerator:
                 ("max_floor_ahead_ms", max_floor_ahead_ms),
                 ("max_floor_skips", max_floor_skips),
                 ("on_suspect_floor", on_suspect_floor),
+                ("on_worker_id_change", on_worker_id_change),
             )
             if value is not None
         }
@@ -212,6 +221,9 @@ class SnowflakeGenerator:
             lease = holder.peek()
             if lease is not None:
                 self._install(lease)
+                report_worker_id_change(
+                    on_worker_id_change, None, (lease.node_id, lease.worker_id)
+                )
         _fork.register(self)
 
     def __repr__(self) -> str:

@@ -179,15 +179,23 @@ def lease_provider(request: pytest.FixtureRequest, tmp_path: Path) -> object:
 def test_lease_child_gets_another_worker_and_disjoint_ids(
     lease_provider: object,
 ) -> None:
-    gen = SnowflakeGenerator(CFG, worker_ids=lease_provider)  # type: ignore[arg-type]
+    changes: list[tuple[tuple[int, int] | None, tuple[int, int]]] = []
+    gen = SnowflakeGenerator(
+        CFG,
+        worker_ids=lease_provider,  # type: ignore[arg-type]
+        on_worker_id_change=lambda old, new: changes.append((old, new)),
+    )
     try:
         parent_ids = gen.next_ids(N // 2)
         parent_worker = gen.worker_id
+        assert changes == [(None, (gen.node_id, parent_worker))]
+        changes.clear()
 
         def child() -> str:
             ids = [gen.next_id() for _ in range(N // 2)] + gen.next_ids(N // 2)
             assert ids == sorted(ids)
             worker = gen.worker_id
+            assert changes == [(None, (gen.node_id, worker))]
             gen.close()
             return f"{worker} {_ids_text(ids)}"
 
@@ -200,6 +208,7 @@ def test_lease_child_gets_another_worker_and_disjoint_ids(
         child_ids = _parse_ids(rest[0])
 
         assert int(child_worker) != parent_worker
+        assert not changes
         assert len(child_ids) == N
         assert len(parent_ids) == N + N // 2
         assert parent_ids == sorted(parent_ids)
