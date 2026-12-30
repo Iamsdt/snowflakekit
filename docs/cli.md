@@ -62,3 +62,25 @@ For storage checks, use `layout --json` and check `fits_int64_signed` or
 not numbers. For flag validation and command-specific details, use
 `snowflakekit COMMAND --help`. Exit codes are 0 for success, 1 for invalid
 values, and 2 for command usage errors.
+
+## Inspect SQL worker slots
+
+Use the same database, table and namespace as your [worker ID provider](worker-ids.md).
+The defaults are table `snowflakekit_workers` and namespace `default`. Override them
+with `--table` and `--namespace`. Choose either `--sqlite PATH` or `--postgres CONNINFO`.
+
+To see which slots are held and when their leases expire, run:
+
+```bash
+snowflakekit slots list --sqlite /var/lib/app/leases.db --json |
+  jq '.[] | select(.held) | {slot, owner, expires_at}'
+```
+
+The JSON array also includes free rows. Check `last_ts` and `last_ts_utc` if a
+previous holder's clock was ahead. Verify the clocks before clearing a row.
+
+`slots reset SLOT` takes the same database options and deletes the free row,
+including the timestamp that protects the next holder from issuing duplicate IDs.
+By default, the stored timestamp must be more than 10 seconds ahead of the
+machine running the command. `--force` bypasses that timestamp check and can
+lead to duplicate IDs. Even with `--force`, a held slot cannot be reset.
