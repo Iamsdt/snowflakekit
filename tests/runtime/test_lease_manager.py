@@ -1216,11 +1216,13 @@ def test_generator_skips_a_poisoned_slot_instead_of_failing(
 
     bad = _poison(registry, config, TEN_YEARS_MS)
     provider = CountingProvider(registry.provider(ttl_s=TTL), fake_clock)
+    change = mock.Mock()
     m = LeaseManager(
         provider,
         config,
         fake_clock,
         heartbeat=False,
+        on_acquire=change,
         on_suspect_floor=lambda lease, ahead: None,
     )
     with mock.patch.object(gen_mod, "make_lease_holder", lambda *_: (m, False)):
@@ -1232,6 +1234,7 @@ def test_generator_skips_a_poisoned_slot_instead_of_failing(
         assert info.timestamp_ms == fake_clock.now_ms()  # not floored ahead
         assert (info.node_id << config.worker_bits) | info.worker_id != bad
         assert provider.acquires == 2
+        change.assert_called_once_with(None, (info.node_id, info.worker_id))
     finally:
         gen.close()
 
@@ -1698,7 +1701,7 @@ def test_logger_has_a_null_handler() -> None:
     assert any(isinstance(h, logging.NullHandler) for h in handlers)
 
 
-def test_healthy_lifecycle_logs_nothing(
+def test_generator_logs_initial_assignment_but_not_renewals_or_ids(
     registry: MemoryRegistry,
     fake_clock: FakeClock,
     caplog: pytest.LogCaptureFixture,
@@ -1717,7 +1720,113 @@ def test_healthy_lifecycle_logs_nothing(
         gen.next_ids(1000)
     gen.close()
     assert provider.renews >= 3
-    assert _levels(caplog) == []
+    assert _levels(caplog) == [logging.INFO]
+    assert "node_id=0, worker_id=0" in caplog.records[0].getMessage()
+
+
+def test_static_assignment_is_reported_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="snowflakekit")
+    change = mock.Mock()
+    with SnowflakeGenerator(worker_ids=(2, 3), on_worker_id_change=change) as gen:
+        gen.start()
+        gen.next_ids(10)
+    change.assert_called_once_with(None, (2, 3))
+    assert _levels(caplog) == [logging.INFO]
+    assert "node_id=2, worker_id=3" in caplog.records[0].getMessage()
+
+
+def test_reacquire_same_then_different_slot(
+    registry: MemoryRegistry, fake_clock: FakeClock
+) -> None:
+    change = mock.Mock()
+    provider = registry.provider(ttl_s=TTL, target="worker")
+    gen = SnowflakeGenerator(
+        worker_ids=provider, clock=fake_clock, on_worker_id_change=change
+    )
+    change.assert_not_called()
+    with gen:
+        change.assert_called_once_with(None, (0, 0))
+        gen.next_id()
+        fake_clock.advance(31_000)
+        gen.next_id()  # Lost the lease but the same slot is free again.
+        fake_clock.advance(31_000)
+        with SnowflakeGenerator(
+            worker_ids=registry.provider(target="worker"), clock=fake_clock
+        ):
+            issued = gen.next_ids(2)
+            assert gen.parse(issued[0]).worker_id == 1
+    assert change.call_args_list == [
+        mock.call(None, (0, 0)),
+        mock.call((0, 0), (0, 0)),
+        mock.call((0, 0), (0, 1)),
+    ]
+
+
+async def test_concurrent_async_acquire_reports_once_per_process(
+    registry: MemoryRegistry, fake_clock: FakeClock
+) -> None:
+    change = mock.Mock()
+    gen = SnowflakeGenerator(
+        worker_ids=AsyncMemoryProvider(registry.provider()),
+        clock=fake_clock,
+        on_worker_id_change=change,
+    )
+    try:
+        await asyncio.gather(*(gen.astart() for _ in range(10)))
+        await gen.anext_ids(5)
+        change.assert_called_once_with(None, (0, 0))
+        change.reset_mock()
+        gen._after_fork_in_child()
+        change.assert_not_called()
+        await gen.anext_id()
+        change.assert_called_once_with(None, (0, 1))
+    finally:
+        await gen.aclose()
+
+
+def test_assignment_callback_runs_unlocked_and_failure_does_not_lose_the_lease(
+    registry: MemoryRegistry, fake_clock: FakeClock
+) -> None:
+    locks: list[tuple[bool, bool]] = []
+
+    def on_change(old: tuple[int, int] | None, new: tuple[int, int]) -> None:
+        manager = gen._holder
+        assert isinstance(manager, LeaseManager)
+        locks.append((gen._lock.locked(), manager._lock.locked()))
+        raise ValueError("observer unavailable")
+
+    gen = SnowflakeGenerator(
+        worker_ids=registry.provider(), clock=fake_clock, on_worker_id_change=on_change
+    )
+    try:
+        with pytest.warns(RuntimeWarning, match="on_worker_id_change"):
+            first = gen.next_id()
+        assert gen.next_id() > first
+        assert locks == [(False, False)]
+    finally:
+        gen.close()
+
+
+def test_fenced_acquire_reports_only_when_usable(
+    registry: MemoryRegistry, fake_clock: FakeClock
+) -> None:
+    provider = CountingProvider(registry.provider(ttl_s=TTL), fake_clock)
+    provider.acquire_latency_s = 25
+    change = mock.Mock()
+    gen = SnowflakeGenerator(
+        worker_ids=provider, clock=fake_clock, on_worker_id_change=change
+    )
+    try:
+        with pytest.raises(LeaseExpiredError):
+            gen.start()
+        change.assert_not_called()
+        fake_clock.advance(BACKOFF_MS)
+        gen.start()  # A successful renewal makes this acquisition usable.
+        change.assert_called_once_with(None, (0, 0))
+    finally:
+        gen.close()
 
 
 def test_outage_logs_one_warning_one_error_one_info(

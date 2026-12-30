@@ -57,7 +57,26 @@ Provider-specific fences add to the time fence. The ZooKeeper provider fences th
 
 ## Logging
 
-The lease manager logs to the stdlib logger `snowflakekit`. It stays silent while leases are healthy, and generating IDs never logs. There are three events, each at most once per outage:
+The generator logs each worker ID assignment at `INFO` on the stdlib logger `snowflakekit`. To record the same event in your own application, pass a synchronous callback:
+
+```python
+from snowflakekit import SnowflakeGenerator
+
+
+def assigned(old, new):
+    node_id, worker_id = new
+    print(f"previous={old}, node_id={node_id}, worker_id={worker_id}")
+
+
+with SnowflakeGenerator(worker_ids=(2, 3), on_worker_id_change=assigned) as gen:
+    gen.next_id()
+```
+
+Both arguments are `(node_id, worker_id)` pairs, except that `old` is `None` on the first assignment in each process. Static IDs are reported at construction. A lease is reported when it first becomes usable, including after a fork or a lost lease, even if the same pair is assigned again. Ordinary renewals, skipped slots and individual IDs produce no assignment events.
+
+The callback runs outside the locks and may run on a worker thread. Keep it short and use the values passed to it. A callback exception raises a `RuntimeWarning`.
+
+The lease manager also logs three events, each at most once per outage:
 
 | Level | Event |
 | --- | --- |
@@ -65,7 +84,7 @@ The lease manager logs to the stdlib logger `snowflakekit`. It stays silent whil
 | `ERROR` | IDs have stopped: the lease was lost, it is fenced and cannot be renewed, or it arrived already fenced. |
 | `INFO` | A usable lease is back after one of the above. |
 
-The library adds only a `NullHandler`, so your application's logging setup decides where the records go. To see the recovery line too, set the level to `INFO`:
+The library adds only a `NullHandler`, so your application's logging setup decides where the records go. To see assignments and recoveries, set the level to `INFO`:
 
 ```python
 import logging

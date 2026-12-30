@@ -8,6 +8,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `SnowflakeGenerator` logs worker ID assignments at INFO and accepts an `on_worker_id_change(old, new)` callback, including on re-acquisition and in forked children.
 - A guide to migrating primary keys from auto-increment or UUID to Snowflake IDs.
 - A guide to partitioning PostgreSQL tables by Snowflake ID and retiring old partitions.
 

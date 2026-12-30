@@ -109,6 +109,8 @@ For inclusive ID bounds in Django and SQLAlchemy, see [Querying by time](docs/la
 
 Pass `worker_ids=` to `SnowflakeGenerator`. It takes an int, a `(node, worker)` tuple, a callable, or a provider.
 
+To track which process held a worker ID, [enable INFO logging or pass `on_worker_id_change=`](docs/clock-fork-fencing.md#logging). Each assignment reports the previous and new `(node_id, worker_id)` pairs.
+
 | Provider | Extra | Use it when |
 |---|---|---|
 | `worker_ids=7` or `EnvProvider()` | none | One process, or IDs assigned by your deploy tooling (`SNOWFLAKEKIT_WORKER_ID`). |

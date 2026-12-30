@@ -11,6 +11,7 @@ import threading
 import warnings
 import weakref
 from collections.abc import Callable
+from functools import partial
 from typing import TYPE_CHECKING, Protocol, cast
 
 from ..errors import (
@@ -36,15 +37,37 @@ if TYPE_CHECKING:
 
 __all__ = ["LeaseHolder", "LeaseManager", "StaticLeaseManager", "make_lease_holder"]
 
-# Lease outages only; ID generation never logs.
+# Worker assignments and lease outages only. No per-ID logging.
 _logger = logging.getLogger("snowflakekit")
 _logger.addHandler(logging.NullHandler())
 
-# A log record collected under the manager's lock: (level, message, args).
-_Record = tuple[int, str, tuple[object, ...]]
+_Pair = tuple[int, int]
+_OnChange = Callable[[_Pair | None, _Pair], None]
+# Defer both log records and assignment notifications until the lock is free.
+_Record = tuple[int, str, tuple[object, ...]] | Callable[[], None]
 
 # What has been logged about the current outage.
 _HEALTHY, _WARNED, _STOPPED = 0, 1, 2
+
+
+def report_worker_id_change(
+    callback: _OnChange | None, old: _Pair | None, new: _Pair
+) -> None:
+    """Report only the IDs, never provider tokens or other lease data."""
+    with contextlib.suppress(Exception):
+        _logger.info(
+            "worker ID assigned (node_id=%s, worker_id=%s, previous=%s)",
+            new[0],
+            new[1],
+            old,
+        )
+    if callback is not None:
+        try:
+            callback(old, new)
+        except Exception as exc:
+            warnings.warn(
+                f"on_worker_id_change raised {exc!r}", RuntimeWarning, stacklevel=3
+            )
 
 
 class LeaseHolder(Protocol):
@@ -310,6 +333,8 @@ class LeaseManager:
         on_renew_failure: Called with the error of each failed renewal,
             outside the manager's lock. Errors it raises are turned into a
             ``RuntimeWarning``.
+        on_acquire: Notify the generator of each usable assignment outside
+            the lock, with the previous and current node and worker pairs.
         max_floor_ahead_ms: Clock skew tolerated between the stored floor of
             a slot and the local wall clock before the slot is skipped.
         max_floor_skips: Suspect slots skipped per acquire before giving up.
@@ -329,6 +354,7 @@ class LeaseManager:
         *,
         heartbeat: bool = True,
         on_renew_failure: Callable[[BaseException], None] | None = None,
+        on_acquire: _OnChange | None = None,
         max_floor_ahead_ms: int = DEFAULT_MAX_FLOOR_AHEAD_MS,
         max_floor_skips: int = DEFAULT_MAX_FLOOR_SKIPS,
         on_suspect_floor: Callable[[Lease, int], None] | None = None,
@@ -347,6 +373,9 @@ class LeaseManager:
         self._system_clock = type(clock) is SystemClock
         self._heartbeat = heartbeat
         self._on_renew_failure = on_renew_failure
+        self._on_acquire = on_acquire
+        self._previous_ids: _Pair | None = None
+        self._assignment_pending = False
         self._on_suspect_floor = on_suspect_floor
         self._max_floor_skips = max_floor_skips
         lead_ms = config.max_backwards_ms if config.clock_backwards == "logical" else 0
@@ -451,6 +480,7 @@ class LeaseManager:
         if new:
             self._generation += 1
             self._acquisitions += 1
+            self._assignment_pending = True
         if lease.last_timestamp_ms is not None:
             self.note_issued(lease.last_timestamp_ms)
         cur = _Current(lease, before[0], before[1], self._min_fence_s)
@@ -607,9 +637,17 @@ class LeaseManager:
             )
         )
 
-    def _note_recovered(self, records: list[_Record], lease: Lease) -> None:
-        """Note that a usable lease is installed again (lock held)."""
-        if self._outage == _HEALTHY or self._closed or self._abandoned:
+    def _note_usable(self, records: list[_Record], lease: Lease) -> None:
+        """Capture assignments and outage recovery while holding the lock."""
+        if self._closed or self._abandoned:
+            return
+        # An acquire can arrive fenced and only become usable on renewal.
+        if self._assignment_pending and self._on_acquire is not None:
+            current = (lease.node_id, lease.worker_id)
+            records.append(partial(self._on_acquire, self._previous_ids, current))
+            self._previous_ids = current
+            self._assignment_pending = False
+        if self._outage == _HEALTHY:
             return
         self._outage = _HEALTHY
         records.append(
@@ -621,11 +659,15 @@ class LeaseManager:
         )
 
     def _emit(self, records: list[_Record]) -> None:
-        """Log the collected records (caller holds no lock).
+        """Emit logs and assignment notifications outside the manager's lock.
 
         A raising log handler must not break ensure() or the heartbeat.
         """
-        for level, message, args in records:
+        for record in records:
+            if callable(record):
+                record()
+                continue
+            level, message, args = record
             with contextlib.suppress(Exception):
                 _logger.log(level, message, *args)
 
@@ -760,7 +802,7 @@ class LeaseManager:
             if self._cur is not None:
                 self._note_stopped(records, self._cur.lease, error)
             raise error
-        self._note_recovered(records, lease)
+        self._note_usable(records, lease)
         return lease
 
     def _start_thread(self) -> None:
@@ -828,7 +870,7 @@ class LeaseManager:
                 else:
                     self._install(renewed, before, new=False)
                     if self.peek() is not None:
-                        self._note_recovered(records, renewed)
+                        self._note_usable(records, renewed)
                     else:
                         error = LeaseExpiredError(
                             "renewed worker-ID lease arrived inside its fence window"
@@ -900,6 +942,8 @@ class LeaseManager:
         self._stop = threading.Event()
         self._thread = None
         self._cur = None
+        self._previous_ids = None
+        self._assignment_pending = False
         self._renew_retry_at = 0.0
         self._acquire_error = None
         self._outage = _HEALTHY
@@ -933,6 +977,7 @@ def make_lease_holder(
     max_floor_ahead_ms: int = DEFAULT_MAX_FLOOR_AHEAD_MS,
     max_floor_skips: int = DEFAULT_MAX_FLOOR_SKIPS,
     on_suspect_floor: Callable[[Lease, int], None] | None = None,
+    on_worker_id_change: _OnChange | None = None,
 ) -> tuple[LeaseHolder, bool]:
     """Build the lease holder for a generator's ``worker_ids`` argument.
 
@@ -955,6 +1000,7 @@ def make_lease_holder(
         provider,
         config,
         clock,
+        on_acquire=partial(report_worker_id_change, on_worker_id_change),
         max_floor_ahead_ms=max_floor_ahead_ms,
         max_floor_skips=max_floor_skips,
         on_suspect_floor=on_suspect_floor,
