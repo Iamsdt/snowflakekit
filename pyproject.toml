@@ -55,6 +55,8 @@ dev = [
     "pre-commit>=4",
     "fastapi>=0.168.1",
     "httpx2>=2.18.1",
+    "flask>=3.1",
+    "litestar>=2.25",
 ]
 bench = [
     "pytest-codspeed==5.1.0",

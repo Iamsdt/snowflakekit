@@ -10,6 +10,7 @@ and the project uses [Semantic Versioning](https://semver.org/).
 
 - A guide to migrating primary keys from auto-increment or UUID to Snowflake IDs.
 - A guide to partitioning PostgreSQL tables by Snowflake ID and retiring old partitions.
+- Flask and Litestar example apps in `examples/`.
 
 ## [1.1.0] - 2026-12-23
 

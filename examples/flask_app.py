@@ -8,7 +8,7 @@ from __future__ import annotations
 import atexit
 import os
 
-from flask import Flask, jsonify
+from flask import Flask, Response, jsonify
 
 from snowflakekit import SnowflakeConfig, SnowflakeGenerator, set_default_generator
 
@@ -27,7 +27,7 @@ def create_app() -> Flask:
     atexit.register(generator.close)
 
     @app.post("/items")
-    def create_item() -> tuple[dict[str, str], int]:
+    def create_item() -> tuple[Response, int]:
         """Return a fresh ID; JSON carries it as a string."""
         return jsonify({"id": str(generator.next_id())}), 201
 
