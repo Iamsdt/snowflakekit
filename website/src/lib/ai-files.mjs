@@ -12,10 +12,12 @@ const PAGES = [
   ['snowflakekit-vs-snowflake-id', null, 'docs/snowflakekit-vs-snowflake-id/'],
   ['choosing-an-id', null, 'docs/choosing-an-id/'],
   ['layouts', null, 'docs/layouts/'],
+  ['migrating-primary-keys', null, 'docs/migrating-primary-keys/'],
   ['kubernetes', null, 'docs/kubernetes/'],
   ['encodings', null, 'docs/encodings/'],
   ['storing-ids', null, 'docs/storing-ids/'],
   ['querying-by-time', null, 'docs/querying-by-time/'],
+  ['partitioning', null, 'docs/partitioning/'],
   ['worker-ids', null, 'docs/worker-ids/'],
   ['sharding', null, 'docs/sharding/'],
   ['clock-fork-fencing', null, 'docs/clock-fork-fencing/'],
@@ -70,7 +72,7 @@ ${line(byFile['snowflakekit-vs-snowflake-id'])}
 
 ## Guides
 
-${section(['layouts', 'encodings', 'storing-ids', 'querying-by-time', 'worker-ids', 'sharding', 'clock-fork-fencing', 'integrations', 'dependency-injection'])}
+${section(['layouts', 'encodings', 'storing-ids', 'querying-by-time', 'partitioning', 'worker-ids', 'sharding', 'clock-fork-fencing', 'integrations', 'dependency-injection'])}
 
 ## For AI agents
 

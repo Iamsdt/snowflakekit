@@ -44,10 +44,12 @@ export default defineConfig({
           label: 'Guides',
           items: [
             { label: 'Layouts and presets', link: '/docs/layouts/' },
+            { label: 'Migrating primary keys', link: '/docs/migrating-primary-keys/' },
             { label: 'Deploying on Kubernetes', link: '/docs/kubernetes/' },
             { label: 'Encodings', link: '/docs/encodings/' },
             { label: 'Storing IDs in databases', link: '/docs/storing-ids/' },
             { label: 'Querying by time', link: '/docs/querying-by-time/' },
+            { label: 'Partitioning tables', link: '/docs/partitioning/' },
             { label: 'Worker IDs', link: '/docs/worker-ids/' },
             { label: 'Sharding by ID', link: '/docs/sharding/' },
             { label: 'Clock, fork and fencing', link: '/docs/clock-fork-fencing/' },
